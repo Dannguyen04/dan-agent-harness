@@ -1,0 +1,225 @@
+// Phase 1 subset of §5 in the design. Span/UsageEvent/MemoryItem/Summary/
+// Approval/Eval* land in later phases (observability, memory, governance,
+// evaluation) — see "Build Order" in the design doc.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────── Agent definitions (immutable versions) ───────────────
+
+model Agent {
+  id        String         @id @default(uuid()) @db.Uuid
+  tenantId  String         @db.Uuid
+  key       String
+  name      String
+  archived  Boolean        @default(false)
+  createdAt DateTime       @default(now())
+  versions  AgentVersion[]
+
+  @@unique([tenantId, key])
+}
+
+model AgentVersion {
+  id           String   @id @default(uuid()) @db.Uuid
+  agentId      String   @db.Uuid
+  version      Int
+  systemPrompt String   @db.Text
+  modelConfig  Json
+  toolKeys     String[]
+  limits       Json
+  memoryPolicy Json
+  outputSchema Json?
+  policyKey    String? // resolves to an AgentPolicy provider, if any
+  // Which credential (see EnvCredentialResolver in libs/llm) this agent's
+  // model calls resolve against. Null falls back to a provider-wide
+  // credential — lets two agents on the same provider use different
+  // API keys/accounts, and a "team" mix providers freely.
+  credentialRef String?
+  createdAt     DateTime @default(now())
+
+  agent Agent @relation(fields: [agentId], references: [id])
+  runs  Run[]
+
+  @@unique([agentId, version])
+}
+
+// ─────────────── Runs ───────────────
+
+enum RunStatus {
+  PENDING
+  RUNNING
+  AWAITING_APPROVAL
+  AWAITING_INPUT
+  COMPLETED
+  FAILED
+  CANCELLED
+  BUDGET_EXCEEDED
+  STALLED
+}
+
+// A clarifying question the `ask_user` tool asked mid-run — suspends the Run
+// (status AWAITING_INPUT, metadata.clarificationId) until answered via
+// POST /v1/runs/:id/answer, which resumes the run with the answer fed back
+// as that tool call's result. See libs/core/src/harness/tool-dispatcher.ts.
+model Clarification {
+  id            String              @id @default(uuid()) @db.Uuid
+  runId         String              @db.Uuid
+  toolCallId    String
+  question      String              @db.Text
+  options       String[]
+  allowFreeText Boolean             @default(true)
+  answer        String?             @db.Text
+  status        ClarificationStatus @default(PENDING)
+  createdAt     DateTime            @default(now())
+  answeredAt    DateTime?
+
+  run Run @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, status])
+}
+
+enum ClarificationStatus {
+  PENDING
+  ANSWERED
+}
+
+model Run {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  agentVersionId String    @db.Uuid
+
+  // Snapshotted at creation time — who this run acts under, and with what
+  // scopes. Immutable, like the AgentVersion it's paired with, so a run's
+  // authorization boundary can never silently change underneath it.
+  principal Json
+
+  status   RunStatus @default(PENDING)
+  input    Json
+  output   Json?
+  error    Json?
+  // Free-form state for terminal transitions that don't yet have a first-class
+  // table (e.g. AWAITING_APPROVAL's approvalId, before the Approval model
+  // lands in the governance phase).
+  metadata Json?
+
+  stepIndex             Int     @default(0)
+  cursorSeq             Int     @default(0) // ★ resumption point
+  totalCostUsd          Decimal @default(0) @db.Decimal(12, 6)
+  tokensIn              Int     @default(0)
+  tokensOut             Int     @default(0)
+  consecutiveToolErrors Int     @default(0) // ★ persisted so the circuit breaker survives a worker restart
+
+  idempotencyKey String?
+  createdAt      DateTime  @default(now())
+  startedAt      DateTime?
+  endedAt        DateTime?
+
+  // Set when this run was launched by another run's `delegate_to_agent`
+  // tool call rather than a top-level API request — the "team of agents"
+  // pattern. delegationDepth bounds the chain (see MAX_DELEGATION_DEPTH in
+  // the delegate_to_agent tool) so agent A delegating to agent A can't
+  // recurse forever. No FK: advisory/trace-only, deliberately not
+  // cascade-coupled to the parent run's lifecycle.
+  delegatedFromRunId String? @db.Uuid
+  delegationDepth    Int     @default(0)
+
+  agentVersion  AgentVersion     @relation(fields: [agentVersionId], references: [id])
+  messages      Message[]
+  toolCalls     ToolCall[]
+  clarifications Clarification[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status, createdAt(sort: Desc)])
+  @@index([delegatedFromRunId])
+}
+
+// ─────────────── Transcript ───────────────
+
+model Message {
+  id         String   @id @default(uuid()) @db.Uuid
+  runId      String   @db.Uuid
+  seq        Int
+  role       String
+  blocks     Json // ContentBlock[]
+  tokenCount Int?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  run Run @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([runId, seq])
+  @@index([runId, seq])
+}
+
+enum ToolCallStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  REJECTED
+  TIMED_OUT
+}
+
+model ToolCall {
+  id          String // == the provider's tool_use id — unique per run, NOT globally
+  runId       String         @db.Uuid
+  messageId   String?        @db.Uuid
+  stepIndex   Int
+  toolKey     String
+  args        Json
+  status      ToolCallStatus @default(PENDING)
+  result      Json?
+  error       Json?
+  attempt     Int            @default(1)
+  durationMs  Int?
+  resultBytes Int?
+  artifactRef String?
+  startedAt   DateTime?
+  endedAt     DateTime?
+
+  run Run @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  // Composite PK, not a bare `id @id`. Provider tool_use ids are only
+  // guaranteed unique within the request that produced them.
+  @@id([runId, id])
+  @@index([runId, stepIndex])
+  @@index([toolKey, status, startedAt])
+}
+
+// ─────────────── Pricing (needed even in Phase 1 — cost is priced at the
+// point of occurrence, never hardcoded; see Design Principle 5) ───────────────
+
+model ModelPricing {
+  id                String    @id @default(uuid()) @db.Uuid
+  provider          String
+  model             String
+  inputPerMTok      Decimal   @db.Decimal(10, 4)
+  outputPerMTok     Decimal   @db.Decimal(10, 4)
+  cacheWritePerMTok Decimal   @db.Decimal(10, 4)
+  cacheReadPerMTok  Decimal   @db.Decimal(10, 4)
+  effectiveFrom     DateTime
+  effectiveTo       DateTime?
+
+  @@unique([provider, model, effectiveFrom])
+}
+
+// ─────────────── Credentials (dashboard-managed, encrypted at rest) ───────
+
+model Credential {
+  id           String   @id @default(uuid()) @db.Uuid
+  tenantId     String   @db.Uuid
+  ref          String // matches AgentVersion.credentialRef
+  provider     String
+  apiKeyCipher String // "iv:authTag:ciphertext", hex — see libs/persistence/src/crypto.ts
+  baseUrl      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([tenantId, ref])
+}

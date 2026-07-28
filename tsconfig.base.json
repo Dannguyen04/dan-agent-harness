@@ -1,0 +1,37 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2022"],
+    "declaration": false,
+    "removeComments": false,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "strictPropertyInitialization": false,
+    "noImplicitAny": true,
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "forceConsistentCasingInFileNames": true,
+    "baseUrl": ".",
+    "paths": {
+      "@harness/core": ["libs/core/src/index.ts"],
+      "@harness/core/*": ["libs/core/src/*"],
+      "@harness/persistence": ["libs/persistence/src/index.ts"],
+      "@harness/persistence/*": ["libs/persistence/src/*"],
+      "@harness/memory": ["libs/memory/src/index.ts"],
+      "@harness/memory/*": ["libs/memory/src/*"],
+      "@harness/tools": ["libs/tools/src/index.ts"],
+      "@harness/tools/*": ["libs/tools/src/*"],
+      "@harness/llm": ["libs/llm/src/index.ts"],
+      "@harness/llm/*": ["libs/llm/src/*"],
+      "@harness/telemetry": ["libs/telemetry/src/index.ts"],
+      "@harness/telemetry/*": ["libs/telemetry/src/*"]
+    }
+  }
+}

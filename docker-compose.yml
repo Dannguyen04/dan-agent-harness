@@ -1,0 +1,41 @@
+services:
+  postgres:
+    # Plain postgres for now — Phase 1's schema doesn't use pgvector yet
+    # (see libs/persistence/prisma/schema.prisma). Swap back to
+    # pgvector/pgvector:pg16 when Phase 4 (memory/recall) adds the
+    # MemoryItem.embedding column.
+    image: postgres:16-alpine
+    container_name: harness-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: harness
+      POSTGRES_PASSWORD: harness
+      POSTGRES_DB: harness
+    ports:
+      # Host port 5433, not 5432 — a native Postgres install may already own
+      # 5432 on the host, which silently steals connections meant for this
+      # container (symptom: Prisma auth failures against the right-looking
+      # credentials). Update DATABASE_URL to match if you change this.
+      - "5433:5432"
+    volumes:
+      - harness-pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U harness -d harness"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: harness-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  harness-pg-data:
