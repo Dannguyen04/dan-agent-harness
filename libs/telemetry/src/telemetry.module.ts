@@ -3,7 +3,7 @@ import { TRACE_RECORDER } from "@harness/core";
 import { PersistenceModule } from "@harness/persistence";
 import { PricingRepository } from "./pricing.repository";
 import { CostCalculator } from "./cost-calculator.service";
-import { ConsoleTraceRecorder } from "./console-trace-recorder.service";
+import { PrismaTraceRecorder } from "./prisma-trace-recorder.service";
 
 @Global()
 @Module({
@@ -11,7 +11,7 @@ import { ConsoleTraceRecorder } from "./console-trace-recorder.service";
     providers: [
         PricingRepository,
         CostCalculator,
-        { provide: TRACE_RECORDER, useClass: ConsoleTraceRecorder },
+        { provide: TRACE_RECORDER, useClass: PrismaTraceRecorder },
     ],
     exports: [TRACE_RECORDER, CostCalculator, PricingRepository],
 })

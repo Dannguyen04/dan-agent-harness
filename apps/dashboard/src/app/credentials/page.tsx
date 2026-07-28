@@ -3,10 +3,13 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api-client";
 import type { CredentialSummary } from "@/lib/types";
+import { useToast } from "@/components/toast";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 
 const PROVIDERS = ["anthropic", "openai", "google", "groq", "deepseek", "openrouter", "ollama"];
 
 export default function CredentialsPage() {
+    const { showToast } = useToast();
     const [credentials, setCredentials] = useState<CredentialSummary[] | null>(null);
     const [ref, setRef] = useState("");
     const [provider, setProvider] = useState(PROVIDERS[0]);
@@ -14,6 +17,7 @@ export default function CredentialsPage() {
     const [baseUrl, setBaseUrl] = useState("");
     const [error, setError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
+    const [pendingDelete, setPendingDelete] = useState<string | null>(null);
 
     async function refresh() {
         setCredentials(await api.listCredentials());
@@ -29,21 +33,31 @@ export default function CredentialsPage() {
         setSubmitting(true);
         try {
             await api.upsertCredential({ ref, provider, apiKey, baseUrl: baseUrl || undefined });
+            showToast(`Credential "${ref}" saved.`, "success");
             setRef("");
             setApiKey("");
             setBaseUrl("");
             await refresh();
         } catch (err) {
-            setError(err instanceof ApiError ? err.message : "Failed to save credential.");
+            const message = err instanceof ApiError ? err.message : "Failed to save credential.";
+            setError(message);
+            showToast(message, "error");
         } finally {
             setSubmitting(false);
         }
     }
 
-    async function onDelete(ref: string) {
-        if (!confirm(`Delete credential "${ref}"? Any agent using it will fall back to the provider-wide env var.`)) return;
-        await api.deleteCredential(ref);
-        await refresh();
+    async function confirmDelete() {
+        if (!pendingDelete) return;
+        const ref = pendingDelete;
+        setPendingDelete(null);
+        try {
+            await api.deleteCredential(ref);
+            showToast(`Credential "${ref}" deleted.`, "success");
+            await refresh();
+        } catch (err) {
+            showToast(err instanceof ApiError ? err.message : "Failed to delete credential.", "error");
+        }
     }
 
     return (
@@ -82,7 +96,7 @@ export default function CredentialsPage() {
                                     <td className="px-4 py-2 font-mono text-neutral-400">{c.maskedKey}</td>
                                     <td className="px-4 py-2 text-neutral-500">{c.baseUrl ?? "—"}</td>
                                     <td className="px-4 py-2 text-right">
-                                        <button onClick={() => onDelete(c.ref)} className="text-xs text-red-400 hover:underline">
+                                        <button onClick={() => setPendingDelete(c.ref)} className="text-xs text-red-400 hover:underline">
                                             Delete
                                         </button>
                                     </td>
@@ -147,6 +161,16 @@ export default function CredentialsPage() {
                     {submitting ? "Saving…" : "Save credential"}
                 </button>
             </form>
+
+            <ConfirmDialog
+                open={pendingDelete !== null}
+                title="Delete credential"
+                message={`Delete credential "${pendingDelete}"? Any agent using it will fall back to the provider-wide env var.`}
+                confirmLabel="Delete"
+                danger
+                onConfirm={confirmDelete}
+                onCancel={() => setPendingDelete(null)}
+            />
         </div>
     );
 }

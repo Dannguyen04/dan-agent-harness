@@ -1,10 +1,8 @@
 services:
   postgres:
-    # Plain postgres for now — Phase 1's schema doesn't use pgvector yet
-    # (see libs/persistence/prisma/schema.prisma). Swap back to
-    # pgvector/pgvector:pg16 when Phase 4 (memory/recall) adds the
-    # MemoryItem.embedding column.
-    image: postgres:16-alpine
+    # pgvector-enabled image — MemoryItem.embedding (Phase 4 semantic recall,
+    # see libs/persistence/prisma/schema.prisma) needs the `vector` extension.
+    image: pgvector/pgvector:pg16
     container_name: harness-postgres
     restart: unless-stopped
     environment:

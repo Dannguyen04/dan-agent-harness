@@ -5,6 +5,8 @@ export const createRunSchema = z.object({
     version: z.number().int().positive().optional(),
     input: z.union([z.string(), z.record(z.unknown())]),
     scopes: z.array(z.string()).optional(),
+    /** Set when this run is a "hỏi thêm" follow-up on another run's result. */
+    followUpFromRunId: z.string().uuid().optional(),
 });
 
 export type CreateRunDto = z.infer<typeof createRunSchema>;

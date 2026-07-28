@@ -2,9 +2,11 @@
 // itself never provides implementations — apps wire adapters to these tokens.
 
 export const LLM_PROVIDER_FACTORY = Symbol("LLM_PROVIDER_FACTORY");
+export const EMBEDDING_PROVIDER = Symbol("EMBEDDING_PROVIDER");
 export const MEMORY_MANAGER = Symbol("MEMORY_MANAGER");
 export const RUN_REPOSITORY = Symbol("RUN_REPOSITORY");
 export const RUN_LAUNCHER = Symbol("RUN_LAUNCHER");
+export const AGENT_REGISTRY = Symbol("AGENT_REGISTRY");
 export const TOOL_REGISTRY = Symbol("TOOL_REGISTRY");
 export const TOOL_CALL_REPO = Symbol("TOOL_CALL_REPO");
 export const TRACE_RECORDER = Symbol("TRACE_RECORDER");

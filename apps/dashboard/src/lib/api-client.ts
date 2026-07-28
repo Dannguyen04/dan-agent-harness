@@ -1,4 +1,4 @@
-import type { Agent, CredentialSummary, RunDetail, RunSummary, ToolSpec } from "./types";
+import type { Agent, CredentialSummary, RunDetail, RunSummary, RunTrace, ToolSpec } from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
 
@@ -56,14 +56,17 @@ export const api = {
         const qs = params.toString();
         return request<RunSummary[]>(`/v1/runs${qs ? `?${qs}` : ""}`);
     },
-    createRun: (dto: { agentKey: string; input: string }) =>
+    createRun: (dto: { agentKey: string; input: string; followUpFromRunId?: string }) =>
         request<{ runId: string; status: string }>("/v1/runs", { method: "POST", body: JSON.stringify(dto) }),
     getRun: (id: string) => request<RunDetail>(`/v1/runs/${encodeURIComponent(id)}`),
+    getRunTrace: (id: string) => request<RunTrace>(`/v1/runs/${encodeURIComponent(id)}/trace`),
     answerRun: (id: string, answer: string) =>
         request<{ runId: string; status: string }>(`/v1/runs/${encodeURIComponent(id)}/answer`, {
             method: "POST",
             body: JSON.stringify({ answer }),
         }),
+    cancelRun: (id: string) =>
+        request<{ runId: string; status: string }>(`/v1/runs/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
 };
 
 export { ApiError };

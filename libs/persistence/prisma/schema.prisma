@@ -1,6 +1,8 @@
-// Phase 1 subset of §5 in the design. Span/UsageEvent/MemoryItem/Summary/
-// Approval/Eval* land in later phases (observability, memory, governance,
-// evaluation) — see "Build Order" in the design doc.
+// Phase 1 subset of §5 in the design. Summary/Approval/Eval* land in later
+// phases (memory, governance, evaluation) — see "Build Order" in the design
+// doc. MemoryItem (below) is the Phase 4 read/write-side exception: it's
+// needed by PostgresMemoryManager.recall()/write() and the vector_search
+// tool, ahead of summarization/auto-recall which are still unimplemented.
 
 generator client {
   provider = "prisma-client-js"
@@ -18,6 +20,10 @@ model Agent {
   tenantId  String         @db.Uuid
   key       String
   name      String
+  // One-line capability blurb for OTHER agents, not humans — this is what
+  // `list_agents` hands to an orchestrator like `team-lead` so it can pick a
+  // delegate without the roster being hardcoded into its system prompt.
+  description String?      @db.Text
   archived  Boolean        @default(false)
   createdAt DateTime       @default(now())
   versions  AgentVersion[]
@@ -115,6 +121,14 @@ model Run {
   tokensOut             Int     @default(0)
   consecutiveToolErrors Int     @default(0) // ★ persisted so the circuit breaker survives a worker restart
 
+  // Wall-clock spent AWAITING_INPUT/AWAITING_APPROVAL is excluded from
+  // RunLimits.maxWallClockMs — a human deciding how to answer isn't the
+  // agent burning its own clock. suspendedAt marks when the CURRENT
+  // suspension began (null while not suspended); on resume its gap gets
+  // folded into the cumulative suspendedMs and cleared. See BudgetGuard.
+  suspendedMs Int       @default(0)
+  suspendedAt DateTime?
+
   idempotencyKey String?
   createdAt      DateTime  @default(now())
   startedAt      DateTime?
@@ -129,14 +143,23 @@ model Run {
   delegatedFromRunId String? @db.Uuid
   delegationDepth    Int     @default(0)
 
+  // Set when this run was started as a "hỏi thêm" (follow-up) on a
+  // COMPLETED/FAILED run's result from the dashboard, rather than a fresh
+  // top-level request. Same advisory, no-FK shape as delegatedFromRunId —
+  // trace-only, not cascade-coupled to the original run's lifecycle.
+  followUpFromRunId String? @db.Uuid
+
   agentVersion  AgentVersion     @relation(fields: [agentVersionId], references: [id])
   messages      Message[]
   toolCalls     ToolCall[]
   clarifications Clarification[]
+  spans         Span[]
+  usageEvents   UsageEvent[]
 
   @@unique([tenantId, idempotencyKey])
   @@index([tenantId, status, createdAt(sort: Desc)])
   @@index([delegatedFromRunId])
+  @@index([followUpFromRunId])
 }
 
 // ─────────────── Transcript ───────────────
@@ -192,6 +215,50 @@ model ToolCall {
   @@index([toolKey, status, startedAt])
 }
 
+// ─────────────── Observability (Phase 3) ───────────────
+// Persisted counterpart of libs/core's TraceRecorder port — see
+// libs/telemetry/src/prisma-trace-recorder.service.ts. Every AgentHarness
+// span (run/step/llm_call/tool_call) lands here so "why did run X cost
+// $4.20" is a query, not a log-grep.
+
+model Span {
+  id         String    @id @default(uuid()) @db.Uuid
+  runId      String    @db.Uuid
+  parentId   String?   @db.Uuid
+  name       String
+  kind       String // run | step | llm_call | tool_call | memory
+  status     String    @default("ok") // ok | error
+  attributes Json      @default("{}")
+  startedAt  DateTime
+  endedAt    DateTime?
+  durationMs Int?
+
+  run Run @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId, startedAt])
+  @@index([kind, startedAt])
+}
+
+model UsageEvent {
+  id               String   @id @default(uuid()) @db.Uuid
+  runId            String   @db.Uuid
+  spanId           String?  @db.Uuid
+  provider         String
+  model            String
+  inputTokens      Int
+  outputTokens     Int
+  cacheReadTokens  Int      @default(0)
+  cacheWriteTokens Int      @default(0)
+  costUsd          Decimal  @db.Decimal(12, 6)
+  pricingVersionId String   @db.Uuid
+  createdAt        DateTime @default(now())
+
+  run Run @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([runId])
+  @@index([model, createdAt])
+}
+
 // ─────────────── Pricing (needed even in Phase 1 — cost is priced at the
 // point of occurrence, never hardcoded; see Design Principle 5) ───────────────
 
@@ -207,6 +274,29 @@ model ModelPricing {
   effectiveTo       DateTime?
 
   @@unique([provider, model, effectiveFrom])
+}
+
+// ─────────────── Memory (Phase 4 subset — semantic recall only) ───────────
+// §6.5 / ADR-004 in the design doc. `embedding` is `Unsupported` because
+// Prisma Client has no pgvector type — all reads/writes against it go
+// through $queryRaw/$executeRaw in PostgresMemoryManager, never the generated
+// client API. Requires the `vector` extension (see this table's migration).
+
+model MemoryItem {
+  id             String    @id @default(uuid()) @db.Uuid
+  tenantId       String    @db.Uuid
+  scope          String // caller-defined partition, e.g. "user:123" | "session:<runId>"
+  kind           String // fact | preference | episode | scratchpad
+  content        String    @db.Text
+  embedding      Unsupported("vector(1536)")?
+  importance     Float     @default(0.5)
+  sourceRunId    String?   @db.Uuid
+  metadata       Json?
+  lastAccessedAt DateTime  @default(now())
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([tenantId, scope, kind])
 }
 
 // ─────────────── Credentials (dashboard-managed, encrypted at rest) ───────

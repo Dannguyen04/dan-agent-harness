@@ -13,7 +13,9 @@ export function Nav() {
     const pathname = usePathname();
     return (
         <nav className="flex items-center gap-1 border-b border-neutral-800 px-6 py-3">
-            <span className="mr-6 font-semibold text-neutral-100">Agent Harness</span>
+            <Link href="/" className="mr-6 font-semibold text-neutral-100 hover:text-white">
+                Agent Harness
+            </Link>
             {LINKS.map((link) => {
                 const active = pathname?.startsWith(link.href);
                 return (

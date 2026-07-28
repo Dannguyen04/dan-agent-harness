@@ -21,6 +21,7 @@ export interface Agent {
     id: string;
     key: string;
     name: string;
+    description: string | null;
     archived: boolean;
     createdAt: string;
     versions: AgentVersionSummary[];
@@ -74,6 +75,43 @@ export interface PendingClarification {
     allowFreeText: boolean;
 }
 
+export interface SpanRow {
+    id: string;
+    parentId: string | null;
+    name: string;
+    kind: string;
+    status: string;
+    attributes: Record<string, unknown>;
+    startedAt: string;
+    endedAt: string | null;
+    durationMs: number | null;
+}
+
+export interface UsageEventRow {
+    id: string;
+    spanId: string | null;
+    provider: string;
+    model: string;
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    costUsd: string;
+    createdAt: string;
+}
+
+export interface RunTrace {
+    runId: string;
+    spans: SpanRow[];
+    usageEvents: UsageEventRow[];
+    summary: {
+        totalCostUsd: number;
+        totalDurationMs: number | null;
+        byKind: Array<{ kind: string; count: number; durationMs: number }>;
+        byModel: Array<{ model: string; count: number; costUsd: number; inputTokens: number; outputTokens: number }>;
+    };
+}
+
 export interface RunDetail extends RunSummary {
     input: { text: string };
     output: unknown;
@@ -83,5 +121,6 @@ export interface RunDetail extends RunSummary {
     children: RunSummary[];
     delegatedFromRunId: string | null;
     delegationDepth: number;
+    followUpFromRunId: string | null;
     pendingClarification: PendingClarification | null;
 }

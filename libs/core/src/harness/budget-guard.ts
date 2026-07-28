@@ -22,7 +22,9 @@ export class BudgetGuard {
                 `Cost $${ctx.costUsd.toFixed(4)} exceeded limit $${limits.maxCostUsd}`,
             );
         }
-        const elapsed = Date.now() - ctx.startedAt;
+        // Time spent AWAITING_INPUT/AWAITING_APPROVAL doesn't count — a human
+        // deciding how to answer isn't the agent burning its own wall-clock.
+        const elapsed = Date.now() - ctx.startedAt - ctx.suspendedMs;
         if (elapsed >= limits.maxWallClockMs) {
             throw new BudgetExceededError(
                 "time",

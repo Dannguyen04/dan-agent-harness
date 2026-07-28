@@ -7,6 +7,8 @@ import { CalculatorTool } from "./builtin/calculator.tool";
 import { HttpRequestTool } from "./builtin/http-request.tool";
 import { DelegateToAgentTool } from "./builtin/delegate-to-agent.tool";
 import { AskUserTool } from "./builtin/ask-user.tool";
+import { ListAgentsTool } from "./builtin/list-agents.tool";
+import { VectorSearchTool } from "./builtin/vector-search.tool";
 
 @Global()
 @Module({
@@ -17,6 +19,8 @@ import { AskUserTool } from "./builtin/ask-user.tool";
         HttpRequestTool,
         DelegateToAgentTool,
         AskUserTool,
+        ListAgentsTool,
+        VectorSearchTool,
         { provide: TOOL_REGISTRY, useClass: ToolRegistry },
     ],
     exports: [TOOL_REGISTRY],

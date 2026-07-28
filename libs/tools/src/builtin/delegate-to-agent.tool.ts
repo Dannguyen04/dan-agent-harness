@@ -9,7 +9,9 @@
 import { Inject, Injectable } from "@nestjs/common";
 import { z } from "zod";
 import {
+    AGENT_REGISTRY,
     RUN_LAUNCHER,
+    type AgentRegistry,
     type RunLauncher,
     type ToolContext,
     type ToolDefinition,
@@ -34,6 +36,14 @@ interface DelegateResult {
     output: unknown;
     costUsd: number;
     steps: number;
+    /**
+     * How many delegate_to_agent hops remain before MAX_DELEGATION_DEPTH
+     * rejects the next one. Surfaced so an orchestrator can decide not to
+     * delegate again *before* burning a call on a delegate that's only
+     * going to bounce — the alternative (finding out from the NOT_FOUND-style
+     * rejection below) wastes a whole child-run round trip on some agents.
+     */
+    remainingDelegationDepth: number;
 }
 
 @Injectable()
@@ -44,7 +54,9 @@ export class DelegateToAgentTool implements ToolDefinition<z.infer<typeof schema
         "Delegate a sub-task to another registered agent (possibly a different model/provider) and get its " +
         "final answer back. Use this to hand off specialized work instead of trying to do everything yourself. " +
         "The delegate runs independently with its own tools and budget — give it a clear, self-contained task " +
-        "description, since it cannot see this conversation.";
+        "description, since it cannot see this conversation. A successful result includes " +
+        "remainingDelegationDepth — if it's 0, the agent you just delegated to cannot itself delegate further, " +
+        "so don't route another sub-task through it expecting it to hand off again.";
     readonly schema = schema;
     readonly annotations = {
         readOnlyHint: false,
@@ -58,7 +70,10 @@ export class DelegateToAgentTool implements ToolDefinition<z.infer<typeof schema
         costHintUsd: 0.05,
     };
 
-    constructor(@Inject(RUN_LAUNCHER) private readonly launcher: RunLauncher) {}
+    constructor(
+        @Inject(RUN_LAUNCHER) private readonly launcher: RunLauncher,
+        @Inject(AGENT_REGISTRY) private readonly registry: AgentRegistry,
+    ) {}
 
     async execute(input: z.infer<typeof schema>, ctx: ToolContext): Promise<ToolOutcome<DelegateResult>> {
         const depth = await this.launcher.getDelegationDepth(ctx.runId);
@@ -85,6 +100,7 @@ export class DelegateToAgentTool implements ToolDefinition<z.infer<typeof schema
                 principal: ctx.principal,
                 delegatedFromRunId: ctx.runId,
                 delegationDepth: depth + 1,
+                signal: ctx.signal,
             });
 
             if (result.status !== "COMPLETED") {
@@ -98,23 +114,47 @@ export class DelegateToAgentTool implements ToolDefinition<z.infer<typeof schema
                             `. Sub-run id: ${runId}.`,
                         retryable: result.status === "BUDGET_EXCEEDED" || result.status === "STALLED",
                     },
+                    // Even a failed/cancelled child may have spent money before
+                    // stopping — still counts against the delegating run's budget.
+                    costUsd: result.costUsd,
                 };
             }
 
             return {
                 ok: true,
-                value: { runId, status: result.status, output: result.output, costUsd: result.costUsd, steps: result.steps },
+                value: {
+                    runId,
+                    status: result.status,
+                    output: result.output,
+                    costUsd: result.costUsd,
+                    steps: result.steps,
+                    remainingDelegationDepth: MAX_DELEGATION_DEPTH - (depth + 1),
+                },
                 display: typeof result.output === "string" ? result.output : JSON.stringify(result.output),
+                costUsd: result.costUsd,
             };
         } catch (err) {
             return {
                 ok: false,
                 error: {
                     code: "NOT_FOUND",
-                    message: `Could not delegate to agent "${input.agentKey}": ${(err as Error).message}`,
+                    message: await this.notFoundMessage(input.agentKey, ctx, err as Error),
                     retryable: false,
                 },
             };
         }
+    }
+
+    /**
+     * Mirrors the "unknown tool" error in ToolDispatcher.execute(), which
+     * lists the agent's real toolKeys instead of just saying "not found" —
+     * a hallucinated/typo'd agentKey should be just as self-correctable as a
+     * hallucinated tool name.
+     */
+    private async notFoundMessage(agentKey: string, ctx: ToolContext, err: Error): Promise<string> {
+        const available = await this.registry.listAgents(ctx.principal.tenantId);
+        const keys = available.filter((a) => a.key !== ctx.agentKey).map((a) => a.key);
+        const hint = keys.length > 0 ? ` Available agents: ${keys.join(", ")}.` : " No other agents are registered.";
+        return `Could not delegate to agent "${agentKey}": ${err.message}.${hint}`;
     }
 }

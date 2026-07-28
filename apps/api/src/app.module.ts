@@ -5,7 +5,7 @@ import { MemoryModule } from "@harness/memory";
 import { ToolsModule } from "@harness/tools";
 import { LlmModule } from "@harness/llm";
 import { TelemetryModule } from "@harness/telemetry";
-import { SupportModule } from "./support/support.module";
+import { SupportModule } from "@harness/support";
 import { RunsModule } from "./runs/runs.module";
 import { AgentsModule } from "./agents/agents.module";
 import { CredentialsModule } from "./credentials/credentials.module";

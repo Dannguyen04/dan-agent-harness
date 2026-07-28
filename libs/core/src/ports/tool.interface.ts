@@ -37,6 +37,8 @@ export interface ToolContext {
     readonly runId: string;
     readonly stepIndex: number;
     readonly toolCallId: string;
+    /** Key of the agent making this tool call — e.g. so list_agents can exclude the caller itself. */
+    readonly agentKey: string;
     readonly principal: Principal;
     readonly signal: AbortSignal;
     readonly logger: { log(msg: string): void; warn(msg: string): void; error(msg: string): void };
@@ -62,8 +64,26 @@ export interface ToolError {
 }
 
 export type ToolOutcome<O = unknown> =
-    | { ok: true; value: O; display?: string; artifacts?: ArtifactRef[] }
-    | { ok: false; error: ToolError };
+    | {
+          ok: true;
+          value: O;
+          display?: string;
+          artifacts?: ArtifactRef[];
+          /**
+           * Real-world cost this call incurred beyond the calling agent's own
+           * model tokens — e.g. delegate_to_agent's child run. The harness adds
+           * this to the run's costUsd/budget so a delegation tree's total spend
+           * is actually bounded by the top-level agent's maxCostUsd, not just
+           * its own LLM calls. Omit for tools with no cost of their own.
+           */
+          costUsd?: number;
+      }
+    | {
+          ok: false;
+          error: ToolError;
+          /** Same as the ok:true field — a failed/cancelled child run can still have spent real money before it stopped. */
+          costUsd?: number;
+      };
 
 export interface ToolDefinition<I = unknown, O = unknown> {
     readonly key: string;

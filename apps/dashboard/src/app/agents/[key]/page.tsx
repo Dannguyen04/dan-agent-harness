@@ -12,6 +12,7 @@ export default async function AgentDetailPage({ params }: { params: { key: strin
                 <div>
                     <h1 className="text-xl font-semibold">{agent.name}</h1>
                     <p className="text-sm text-neutral-400">{agent.key}</p>
+                    {agent.description && <p className="mt-1 text-sm text-neutral-300">{agent.description}</p>}
                 </div>
                 <Link
                     href={`/runs/new?agentKey=${encodeURIComponent(agent.key)}`}

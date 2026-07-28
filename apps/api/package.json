@@ -14,6 +14,8 @@
     "@harness/tools": "workspace:*",
     "@harness/llm": "workspace:*",
     "@harness/telemetry": "workspace:*",
+    "@harness/support": "workspace:*",
+    "@harness/queue": "workspace:*",
     "@nestjs/common": "^10.3.9",
     "@nestjs/core": "^10.3.9",
     "@nestjs/platform-express": "^10.3.9",

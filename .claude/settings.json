@@ -39,7 +39,25 @@
       "Bash(curl -s -X POST http://localhost:3000/v1/runs -H 'Content-Type: application/json' -d '{\"agentKey\":\"team-lead\",\"input\":\"Delegate to the writer agent: ask it to write one cheerful sentence welcoming someone to a new AI agent team.\"}')",
       "Bash(curl -s http://localhost:3000/v1/runs/bda3ff60-4d03-4f75-b6d4-984d9e840585)",
       "Bash(node -e \"let d='';process.stdin.on\\('data',c=>d+=c\\);process.stdin.on\\('end',\\(\\)=>{const j=JSON.parse\\(d\\).data;console.log\\('toolCalls:', JSON.stringify\\(j.toolCalls.map\\(t=>\\({toolKey:t.toolKey,args:t.args,status:t.status}\\)\\),null,2\\)\\)}\\)\")",
-      "Bash(node -e \"console.log\\(require\\('crypto'\\).randomBytes\\(32\\).toString\\('hex'\\)\\)\")"
+      "Bash(node -e \"console.log\\(require\\('crypto'\\).randomBytes\\(32\\).toString\\('hex'\\)\\)\")",
+      "Bash(pnpm approve-builds *)",
+      "Bash(pnpm test *)",
+      "Bash(pnpm --filter @harness/persistence exec prisma migrate dev --name add_span_usage_event)",
+      "PowerShell(Stop-Process -Id 3712,20884 -Force -ErrorAction SilentlyContinue)",
+      "PowerShell(Get-Process -Id 3712,20884 -ErrorAction SilentlyContinue)",
+      "Bash(tasklist)",
+      "Bash(pnpm lint *)",
+      "Bash(nohup pnpm start:api)",
+      "Bash(echo \"api pid: $!\")",
+      "Bash(nohup pnpm start:worker)",
+      "Bash(echo \"worker pid: $!\")",
+      "Bash(curl -s -X POST http://localhost:3000/v1/runs -H \"Content-Type: application/json\" -d '{\"agentKey\":\"demo-assistant\",\"input\":\"What is 12 * 7? Just answer with the number.\"}')",
+      "Bash(curl -s http://localhost:3000/v1/runs/e4f55f54-4712-4663-afb2-6a7a4bc78652)",
+      "Bash(curl -s http://localhost:3000/v1/runs/e4f55f54-4712-4663-afb2-6a7a4bc78652/trace)",
+      "Bash(curl -s http://localhost:3000/v1/runs/be4a9d8c-959e-4cd2-a3f7-3ce6d44fb72b)",
+      "Bash(curl -s http://localhost:3000/v1/runs/002af03c-1d87-4e52-8da3-9d78cf8ece15)",
+      "Bash(curl -s http://localhost:3000/v1/runs/04ddae65-a3bf-4cd9-864e-7285ae7b2445)",
+      "Bash(python3 -c \"import json,sys; d=json.load\\(sys.stdin\\)['data']; print\\('status:', d['status']\\); print\\('messages:', [\\(m['role'], [b.get\\('type'\\) for b in m['blocks']]\\) for m in d['messages']]\\)\")"
     ]
   }
 }

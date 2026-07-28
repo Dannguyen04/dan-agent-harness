@@ -18,6 +18,8 @@ export interface RunContext {
     tokensIn: number;
     tokensOut: number;
     consecutiveToolErrors: number;
+    /** Cumulative ms spent AWAITING_INPUT/AWAITING_APPROVAL — excluded from wall-clock budget. */
+    suspendedMs: number;
     readonly startedAt: number;
     readonly recentCallFingerprints: string[];
 }

@@ -31,7 +31,11 @@
       "@harness/llm": ["libs/llm/src/index.ts"],
       "@harness/llm/*": ["libs/llm/src/*"],
       "@harness/telemetry": ["libs/telemetry/src/index.ts"],
-      "@harness/telemetry/*": ["libs/telemetry/src/*"]
+      "@harness/telemetry/*": ["libs/telemetry/src/*"],
+      "@harness/support": ["libs/support/src/index.ts"],
+      "@harness/support/*": ["libs/support/src/*"],
+      "@harness/queue": ["libs/queue/src/index.ts"],
+      "@harness/queue/*": ["libs/queue/src/*"]
     }
   }
 }

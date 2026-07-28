@@ -5,10 +5,18 @@ import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api-client";
 import type { Agent } from "@/lib/types";
 
-export function RunForm({ agents, initialAgentKey }: { agents: Agent[]; initialAgentKey?: string }) {
+export function RunForm({
+    agents,
+    initialAgentKey,
+    initialInput,
+}: {
+    agents: Agent[];
+    initialAgentKey?: string;
+    initialInput?: string;
+}) {
     const router = useRouter();
     const [agentKey, setAgentKey] = useState(initialAgentKey ?? agents[0]?.key ?? "");
-    const [input, setInput] = useState("");
+    const [input, setInput] = useState(initialInput ?? "");
     const [error, setError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
 

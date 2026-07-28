@@ -61,6 +61,7 @@ export class PrismaRunRepository implements RunRepositoryPort {
             tokensOut: run.tokensOut,
             consecutiveToolErrors: run.consecutiveToolErrors,
             startedAt: run.startedAt,
+            suspendedMs: run.suspendedMs,
         };
     }
 
@@ -119,11 +120,26 @@ export class PrismaRunRepository implements RunRepositoryPort {
         return rows.map((r) => ({ id: r.id, toolKey: r.toolKey, args: r.args, status: r.status }));
     }
 
-    async suspend(runId: string, status: RunStatus, data: Record<string, unknown>): Promise<void> {
+    async suspend(runId: string, status: RunStatus, data: Record<string, unknown>, now: number): Promise<void> {
         await this.prisma.run.update({
             where: { id: runId },
-            data: { status, metadata: data as object },
+            data: { status, metadata: data as object, suspendedAt: new Date(now) },
         });
+    }
+
+    async resumeFromSuspension(runId: string, now: number): Promise<number> {
+        const existing = await this.prisma.run.findUniqueOrThrow({
+            where: { id: runId },
+            select: { suspendedAt: true },
+        });
+        if (!existing.suspendedAt) return 0;
+
+        const gapMs = now - existing.suspendedAt.getTime();
+        await this.prisma.run.update({
+            where: { id: runId },
+            data: { suspendedAt: null, suspendedMs: { increment: gapMs } },
+        });
+        return gapMs;
     }
 
     async lastAssistantBlocks(runId: string): Promise<ContentBlock[]> {

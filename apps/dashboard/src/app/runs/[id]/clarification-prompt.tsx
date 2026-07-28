@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { api } from "@/lib/api-client";
 import type { PendingClarification } from "@/lib/types";
+import { useToast } from "@/components/toast";
 
 export function ClarificationPrompt({
     runId,
@@ -11,6 +12,7 @@ export function ClarificationPrompt({
     runId: string;
     clarification: PendingClarification;
 }) {
+    const { showToast } = useToast();
     const [freeText, setFreeText] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -21,8 +23,11 @@ export function ClarificationPrompt({
         setError(null);
         try {
             await api.answerRun(runId, answer);
+            showToast("Answer submitted.", "success");
         } catch (err) {
-            setError(err instanceof Error ? err.message : "Failed to submit answer.");
+            const message = err instanceof Error ? err.message : "Failed to submit answer.";
+            setError(message);
+            showToast(message, "error");
             setSubmitting(false);
         }
     }

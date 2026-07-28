@@ -310,6 +310,7 @@ export class ToolDispatcher {
             runId: ctx.runId,
             stepIndex: ctx.stepIndex,
             toolCallId: call.id,
+            agentKey: ctx.agent.key,
             principal: ctx.principal,
             signal,
             logger: new Logger(`Tool:${call.toolKey}`),

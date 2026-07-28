@@ -4,17 +4,21 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, ApiError } from "@/lib/api-client";
 import type { CredentialSummary, ToolSpec } from "@/lib/types";
+import { useToast } from "@/components/toast";
 
 const PROVIDERS = ["anthropic", "openai", "google", "groq", "deepseek", "openrouter", "ollama"];
 
 export function AgentForm({ tools, credentials }: { tools: ToolSpec[]; credentials: CredentialSummary[] }) {
     const router = useRouter();
+    const { showToast } = useToast();
     const [key, setKey] = useState("");
     const [name, setName] = useState("");
+    const [description, setDescription] = useState("");
     const [systemPrompt, setSystemPrompt] = useState("");
     const [provider, setProvider] = useState(PROVIDERS[0]);
     const [model, setModel] = useState("");
     const [credentialRef, setCredentialRef] = useState("");
+    const [workingWindowTurns, setWorkingWindowTurns] = useState(20);
     const [toolKeys, setToolKeys] = useState<string[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [submitting, setSubmitting] = useState(false);
@@ -31,14 +35,19 @@ export function AgentForm({ tools, credentials }: { tools: ToolSpec[]; credentia
             await api.createAgent({
                 key,
                 name,
+                description: description || undefined,
                 systemPrompt,
                 model: { provider, model },
                 toolKeys,
                 credentialRef: credentialRef || undefined,
+                memory: { workingWindowTurns },
             });
+            showToast(`Agent "${key}" created.`, "success");
             router.push(`/agents/${key}`);
         } catch (err) {
-            setError(err instanceof ApiError ? err.message : "Failed to create agent.");
+            const message = err instanceof ApiError ? err.message : "Failed to create agent.";
+            setError(message);
+            showToast(message, "error");
         } finally {
             setSubmitting(false);
         }
@@ -62,6 +71,13 @@ export function AgentForm({ tools, credentials }: { tools: ToolSpec[]; credentia
                     <input required value={name} onChange={(e) => setName(e.target.value)} className="input" />
                 </Field>
             </div>
+
+            <Field
+                label="Description"
+                hint="Shown to other agents via list_agents when deciding whether to delegate to this one — write it for a model, not a human"
+            >
+                <input value={description} onChange={(e) => setDescription(e.target.value)} className="input" />
+            </Field>
 
             <Field label="System prompt">
                 <textarea
@@ -97,6 +113,17 @@ export function AgentForm({ tools, credentials }: { tools: ToolSpec[]; credentia
                     </select>
                 </Field>
             </div>
+
+            <Field label="Memory window (turns)" hint="how many recent conversation turns the agent keeps in context">
+                <input
+                    type="number"
+                    min={1}
+                    required
+                    value={workingWindowTurns}
+                    onChange={(e) => setWorkingWindowTurns(Number(e.target.value))}
+                    className="input w-32"
+                />
+            </Field>
 
             <Field label="Tools">
                 <div className="flex flex-wrap gap-2">

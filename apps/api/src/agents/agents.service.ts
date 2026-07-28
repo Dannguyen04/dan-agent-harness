@@ -2,10 +2,14 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { DEMO_TENANT_ID, PrismaService, upsertAgentVersion } from "@harness/persistence";
 import type { CreateAgentDto, UpsertAgentVersionDto } from "./dto";
 
-// Matches prisma/seed.ts's BASE_MEMORY — no UI for memory policy yet
-// (summarization/recall are Phase 4), so every agent created here gets the
-// same sane default.
-const DEFAULT_MEMORY_POLICY = { workingWindowTurns: 20, summarization: null, semanticRecall: null };
+// summarization/semanticRecall stay null — Phase 4 (pgvector recall +
+// summarization) hasn't implemented them yet (see PostgresMemoryManager),
+// so there's nothing for a UI control to turn on. workingWindowTurns is the
+// one field the harness actually consumes today (ContextCompiler), so it's
+// the one exposed via the create/version DTOs — see dto.ts's memoryPolicySchema.
+function toMemoryPolicy(workingWindowTurns: number) {
+    return { workingWindowTurns, summarization: null, semanticRecall: null };
+}
 
 @Injectable()
 export class AgentsService {
@@ -33,12 +37,13 @@ export class AgentsService {
             tenantId: DEMO_TENANT_ID,
             key,
             name: dto.name,
+            description: dto.description,
             systemPrompt: dto.systemPrompt,
             modelConfig: dto.model,
             toolKeys: dto.toolKeys,
             credentialRef: dto.credentialRef,
             limits: dto.limits,
-            memoryPolicy: DEFAULT_MEMORY_POLICY,
+            memoryPolicy: toMemoryPolicy(dto.memory.workingWindowTurns),
         });
         const agent = await this.get(key);
         return { agent, version };
@@ -54,12 +59,13 @@ export class AgentsService {
             tenantId: DEMO_TENANT_ID,
             key,
             name: existing.name,
+            description: dto.description ?? existing.description ?? undefined,
             systemPrompt: dto.systemPrompt,
             modelConfig: dto.model,
             toolKeys: dto.toolKeys,
             credentialRef: dto.credentialRef,
             limits: dto.limits,
-            memoryPolicy: DEFAULT_MEMORY_POLICY,
+            memoryPolicy: toMemoryPolicy(dto.memory.workingWindowTurns),
         });
         return { version, created };
     }

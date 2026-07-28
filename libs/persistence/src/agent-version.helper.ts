@@ -10,6 +10,7 @@ export interface UpsertAgentInput {
     tenantId: string;
     key: string;
     name: string;
+    description?: string;
     systemPrompt: string;
     modelConfig: Record<string, unknown>;
     toolKeys: string[];
@@ -33,8 +34,17 @@ export async function upsertAgentVersion(
 ): Promise<UpsertAgentResult> {
     const agent = await prisma.agent.upsert({
         where: { tenantId_key: { tenantId: input.tenantId, key: input.key } },
-        update: {},
-        create: { id: randomUUID(), tenantId: input.tenantId, key: input.key, name: input.name },
+        // description (unlike name) is kept in sync on every upsert — it's a
+        // capability blurb for list_agents/delegate_to_agent to read, not an
+        // identity field, so there's no reason to freeze it after creation.
+        update: { description: input.description },
+        create: {
+            id: randomUUID(),
+            tenantId: input.tenantId,
+            key: input.key,
+            name: input.name,
+            description: input.description,
+        },
     });
 
     const latest = await prisma.agentVersion.findFirst({

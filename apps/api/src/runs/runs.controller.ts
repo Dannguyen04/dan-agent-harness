@@ -29,6 +29,12 @@ export class RunsController {
         return { success: true, data: run };
     }
 
+    @Get(":id/trace")
+    async trace(@Param("id") id: string) {
+        const trace = await this.service.getTrace(id);
+        return { success: true, data: trace };
+    }
+
     @Post(":id/answer")
     async answer(@Param("id") id: string, @Body() body: unknown) {
         const parsed = answerRunSchema.safeParse(body);
@@ -37,5 +43,11 @@ export class RunsController {
         }
         await this.service.answer(id, parsed.data.answer);
         return { success: true, data: { runId: id, status: "RUNNING" } };
+    }
+
+    @Post(":id/cancel")
+    async cancel(@Param("id") id: string) {
+        await this.service.cancel(id);
+        return { success: true, data: { runId: id, status: "CANCELLED" } };
     }
 }

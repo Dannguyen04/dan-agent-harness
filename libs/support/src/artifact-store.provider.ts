@@ -1,9 +1,13 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Injectable } from "@nestjs/common";
 import type { ArtifactStore } from "@harness/core";
 
-const ROOT = join(process.cwd(), ".data", "artifacts");
+// Anchored to this file's own location (repo_root/libs/support/src), not
+// process.cwd() — apps/api and apps/worker are launched from different
+// working directories, and both must resolve the same artifacts directory
+// or a tool result written by one process becomes unreadable to the other.
+const ROOT = resolve(__dirname, "../../../.data/artifacts");
 
 /**
  * Local-filesystem stand-in for the object store (S3 in the full design —

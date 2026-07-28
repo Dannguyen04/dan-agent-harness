@@ -24,6 +24,7 @@ export default async function AgentsPage() {
                             <tr>
                                 <th className="px-4 py-2 font-medium">Key</th>
                                 <th className="px-4 py-2 font-medium">Name</th>
+                                <th className="px-4 py-2 font-medium">Description</th>
                                 <th className="px-4 py-2 font-medium">Version</th>
                                 <th className="px-4 py-2 font-medium">Provider / model</th>
                                 <th className="px-4 py-2 font-medium">Tools</th>
@@ -40,6 +41,9 @@ export default async function AgentsPage() {
                                             </Link>
                                         </td>
                                         <td className="px-4 py-2">{agent.name}</td>
+                                        <td className="max-w-xs truncate px-4 py-2 text-neutral-400" title={agent.description ?? ""}>
+                                            {agent.description ?? "—"}
+                                        </td>
                                         <td className="px-4 py-2 text-neutral-400">v{latest?.version ?? "-"}</td>
                                         <td className="px-4 py-2 text-neutral-400">
                                             {latest ? `${latest.modelConfig.provider}/${latest.modelConfig.model}` : "-"}

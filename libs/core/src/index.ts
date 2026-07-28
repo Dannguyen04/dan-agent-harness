@@ -7,11 +7,13 @@ export * from "./domain/agent-policy.interface";
 
 // ports
 export * from "./ports/llm-provider.interface";
+export * from "./ports/embedding-provider.interface";
 export * from "./ports/tool.interface";
 export * from "./ports/memory.interface";
 export * from "./ports/trace-recorder.interface";
 export * from "./ports/run-repository.interface";
 export * from "./ports/run-launcher.interface";
+export * from "./ports/agent-registry.interface";
 export * from "./ports/tool-call-repository.interface";
 export * from "./ports/harness.interface";
 export * from "./ports/support.interface";

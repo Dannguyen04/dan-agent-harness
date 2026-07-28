@@ -95,6 +95,11 @@ export class AgentHarness implements HarnessPort {
      */
     async resume(runId: string, toolCallId: string, answer: string, signal: AbortSignal): Promise<RunResult> {
         const ctx = await this.hydrate(runId, signal);
+        // Fold however long this run just sat AWAITING_INPUT into the
+        // excluded time BEFORE the loop's first budget check — otherwise a
+        // human who took their time answering comes back to an instant
+        // BUDGET_EXCEEDED for a clock that was never actually theirs.
+        ctx.suspendedMs += await this.runs.resumeFromSuspension(runId, this.clock.now());
 
         return this.trace.span({ runId, name: "run.resume", kind: "run" }, async () => {
             try {
@@ -195,6 +200,7 @@ export class AgentHarness implements HarnessPort {
                 // 7 ── Dispatch tools concurrently; every call yields exactly one tool_result.
                 const results = await this.dispatcher.dispatch(ctx, toolUses, assistantMsg.id);
 
+                await this.rollUpToolCost(ctx, results);
                 await this.updateErrorStreak(ctx, results);
 
                 const [toolMsg] = await this.memory.append(ctx, [
@@ -320,6 +326,7 @@ export class AgentHarness implements HarnessPort {
             // circuit-breaker trip gives the agent a fresh error/repetition
             // budget on every resume, defeating both guards.
             consecutiveToolErrors: run.consecutiveToolErrors,
+            suspendedMs: run.suspendedMs,
             startedAt: run.startedAt?.getTime() ?? this.clock.now(),
             recentCallFingerprints: await this.loopDetector.hydrateFingerprints(runId),
         };
@@ -331,6 +338,24 @@ export class AgentHarness implements HarnessPort {
         if (!ctx.agent.model.enablePromptCaching) return text;
         // Stable prefix first, marked cacheable — this is where the money is saved.
         return [{ type: "text", text, cacheControl: { type: "ephemeral" } }];
+    }
+
+    /**
+     * Tools like delegate_to_agent spend real money on the caller's behalf
+     * (a child run's own LLM calls) that never passes through this run's
+     * callModel(). Without folding it in here, BudgetGuard only ever sees
+     * this run's own token cost — an orchestrator's maxCostUsd would bound
+     * its own chatter but not the team it spins up underneath it.
+     */
+    private async rollUpToolCost(ctx: RunContext, results: DispatchResult[]): Promise<void> {
+        const extra = results.reduce((sum, r) => sum + (r.outcome.costUsd ?? 0), 0);
+        if (extra <= 0) return;
+        ctx.costUsd += extra;
+        await this.runs.incrementUsage(
+            ctx.runId,
+            { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+            extra,
+        );
     }
 
     private async updateErrorStreak(ctx: RunContext, results: DispatchResult[]): Promise<void> {
@@ -360,10 +385,12 @@ export class AgentHarness implements HarnessPort {
 
     private async handleTerminal(ctx: RunContext, err: unknown): Promise<RunResult> {
         if (err instanceof ClarificationRequiredSignal) {
-            await this.runs.suspend(ctx.runId, "AWAITING_INPUT", {
-                clarificationId: err.clarificationId,
-                toolCallId: err.toolCallId,
-            });
+            await this.runs.suspend(
+                ctx.runId,
+                "AWAITING_INPUT",
+                { clarificationId: err.clarificationId, toolCallId: err.toolCallId },
+                this.clock.now(),
+            );
             return {
                 status: "AWAITING_INPUT",
                 output: null,
@@ -373,7 +400,12 @@ export class AgentHarness implements HarnessPort {
         }
 
         if (err instanceof ApprovalRequiredSignal) {
-            await this.runs.suspend(ctx.runId, "AWAITING_APPROVAL", { approvalId: err.approvalId });
+            await this.runs.suspend(
+                ctx.runId,
+                "AWAITING_APPROVAL",
+                { approvalId: err.approvalId },
+                this.clock.now(),
+            );
             return {
                 status: "AWAITING_APPROVAL",
                 output: null,
@@ -382,10 +414,15 @@ export class AgentHarness implements HarnessPort {
             };
         }
 
+        // ctx.signal.aborted covers not just explicit RunCancelledError (thrown
+        // from inside a tool call) but also the plain DOMException that
+        // `ctx.signal.throwIfAborted()` raises at the top of the loop, and any
+        // abort a delegated `launcher.launch()` propagates into a child run —
+        // all of those are cancellations, not failures.
         const status: RunStatus =
             err instanceof BudgetExceededError
                 ? "BUDGET_EXCEEDED"
-                : err instanceof RunCancelledError
+                : err instanceof RunCancelledError || ctx.signal.aborted
                   ? "CANCELLED"
                   : err instanceof LoopStalledError
                     ? "STALLED"
