@@ -481,6 +481,7 @@ export class FakeClarificationService implements ClarificationService {
 
 export class FakeArtifactStore implements ArtifactStore {
     private readonly store = new Map<string, string>();
+    private readonly binaryStore = new Map<string, { data: Buffer; mediaType: string }>();
     async put(key: string, content: string): Promise<string> {
         this.store.set(key, content);
         return key;
@@ -488,6 +489,15 @@ export class FakeArtifactStore implements ArtifactStore {
     async get(key: string): Promise<string> {
         const v = this.store.get(key);
         if (v == null) throw new Error(`FakeArtifactStore: no artifact "${key}"`);
+        return v;
+    }
+    async putBinary(key: string, data: Buffer, mediaType: string): Promise<string> {
+        this.binaryStore.set(key, { data, mediaType });
+        return key;
+    }
+    async getBinary(key: string): Promise<{ data: Buffer; mediaType: string }> {
+        const v = this.binaryStore.get(key);
+        if (v == null) throw new Error(`FakeArtifactStore: no binary artifact "${key}"`);
         return v;
     }
 }

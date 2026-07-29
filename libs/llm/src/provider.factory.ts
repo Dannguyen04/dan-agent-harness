@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { Inject, Injectable } from "@nestjs/common";
-import { ProviderFatalError, type LlmProvider, type LlmProviderFactory } from "@harness/core";
+import { ARTIFACT_STORE, ProviderFatalError, type ArtifactStore, type LlmProvider, type LlmProviderFactory } from "@harness/core";
 import { AnthropicAdapter } from "./anthropic.adapter";
 import { GoogleAdapter } from "./google.adapter";
 import { OpenAIAdapter } from "./openai.adapter";
@@ -22,7 +22,10 @@ const OPENAI_COMPATIBLE_DEFAULTS: Record<string, string | undefined> = {
 export class ProviderFactory implements LlmProviderFactory {
     private readonly cache = new Map<string, LlmProvider>();
 
-    constructor(@Inject(CREDENTIAL_RESOLVER) private readonly credentials: CredentialResolver) {}
+    constructor(
+        @Inject(CREDENTIAL_RESOLVER) private readonly credentials: CredentialResolver,
+        @Inject(ARTIFACT_STORE) private readonly artifacts: ArtifactStore,
+    ) {}
 
     async for(provider: string, tenantId: string, credentialRef?: string): Promise<LlmProvider> {
         const cacheKey = `${tenantId}:${provider}:${credentialRef ?? "default"}`;
@@ -45,18 +48,18 @@ export class ProviderFactory implements LlmProviderFactory {
     }
 
     private build(provider: string, credential: { apiKey: string; baseUrl?: string }): LlmProvider {
-        if (provider === "anthropic") return new AnthropicAdapter(credential);
-        if (provider === "google") return new GoogleAdapter(credential);
+        if (provider === "anthropic") return new AnthropicAdapter(credential, this.artifacts);
+        if (provider === "google") return new GoogleAdapter(credential, this.artifacts);
         if (provider in OPENAI_COMPATIBLE_DEFAULTS) {
             const baseUrl = credential.baseUrl ?? OPENAI_COMPATIBLE_DEFAULTS[provider];
-            return new OpenAIAdapter({ apiKey: credential.apiKey, baseUrl }, provider);
+            return new OpenAIAdapter({ apiKey: credential.apiKey, baseUrl }, this.artifacts, provider);
         }
         // Unknown provider name, but it did resolve a credential with its own
         // baseUrl (e.g. a self-hosted OpenAI-compatible gateway not in the
         // defaults map above) — treat it as OpenAI-compatible rather than
         // rejecting it outright.
         if (credential.baseUrl) {
-            return new OpenAIAdapter({ apiKey: credential.apiKey, baseUrl: credential.baseUrl }, provider);
+            return new OpenAIAdapter({ apiKey: credential.apiKey, baseUrl: credential.baseUrl }, this.artifacts, provider);
         }
         throw new ProviderFatalError(
             `Unknown provider "${provider}". Known: anthropic, google, ${Object.keys(OPENAI_COMPATIBLE_DEFAULTS).join(", ")}, ` +

@@ -5,12 +5,17 @@
 // a credential's own baseUrl (if set) always wins.
 
 import OpenAI from "openai";
-import type { ChatCompletionMessageParam, ChatCompletionTool } from "openai/resources/chat/completions";
+import type {
+    ChatCompletionContentPartImage,
+    ChatCompletionMessageParam,
+    ChatCompletionTool,
+} from "openai/resources/chat/completions";
 import {
     ContextOverflowError,
     ProviderFatalError,
     ProviderTransientError,
     type AgentMessage,
+    type ArtifactStore,
     type ContentBlock,
     type LlmProvider,
     type LlmRequest,
@@ -24,11 +29,26 @@ function systemText(system: string | SystemBlock[]): string {
     return typeof system === "string" ? system : system.map((s) => s.text).join("\n\n");
 }
 
+async function toImagePart(
+    b: Extract<ContentBlock, { type: "image" }>,
+    artifacts: ArtifactStore,
+): Promise<ChatCompletionContentPartImage> {
+    const { data, mediaType } = await artifacts.getBinary(b.dataRef);
+    return { type: "image_url", image_url: { url: `data:${mediaType || b.mediaType};base64,${data.toString("base64")}` } };
+}
+
 /** Expands our neutral messages into OpenAI's flatter shape — each
  * tool_result becomes its own {role:'tool'} message (OpenAI has no concept
  * of bundling several tool results under one user turn the way our
- * internal transcript does). */
-function toOpenAiMessages(system: string | SystemBlock[], messages: AgentMessage[]): ChatCompletionMessageParam[] {
+ * internal transcript does). OpenAI's tool-role messages cannot carry image
+ * parts (text-only per the Chat Completions schema), so any image inside a
+ * tool_result is surfaced via a synthetic {role:'user'} message immediately
+ * after the tool message — the model still sees it in the same turn. */
+async function toOpenAiMessages(
+    system: string | SystemBlock[],
+    messages: AgentMessage[],
+    artifacts: ArtifactStore,
+): Promise<ChatCompletionMessageParam[]> {
     const out: ChatCompletionMessageParam[] = [{ role: "system", content: systemText(system) }];
 
     for (const m of messages) {
@@ -42,6 +62,7 @@ function toOpenAiMessages(system: string | SystemBlock[], messages: AgentMessage
         const toolResults = m.blocks.filter(
             (b): b is Extract<ContentBlock, { type: "tool_result" }> => b.type === "tool_result",
         );
+        const directImages = m.blocks.filter((b): b is Extract<ContentBlock, { type: "image" }> => b.type === "image");
 
         if (m.role === "assistant") {
             out.push({
@@ -59,13 +80,25 @@ function toOpenAiMessages(system: string | SystemBlock[], messages: AgentMessage
         }
 
         // role === "user"
-        if (text) out.push({ role: "user", content: text });
+        if (directImages.length) {
+            const imageParts = await Promise.all(directImages.map((b) => toImagePart(b, artifacts)));
+            out.push({ role: "user", content: [...(text ? [{ type: "text" as const, text }] : []), ...imageParts] });
+        } else if (text) {
+            out.push({ role: "user", content: text });
+        }
+
         for (const tr of toolResults) {
             out.push({
                 role: "tool",
                 tool_call_id: tr.toolUseId,
-                content: tr.content.map((c) => (c.type === "text" ? c.text : JSON.stringify(c))).join("\n"),
+                content: tr.content.map((c) => (c.type === "text" ? c.text : c.type === "image" ? "[image below]" : JSON.stringify(c))).join("\n"),
             });
+
+            const images = tr.content.filter((c): c is Extract<ContentBlock, { type: "image" }> => c.type === "image");
+            if (images.length) {
+                const imageParts = await Promise.all(images.map((b) => toImagePart(b, artifacts)));
+                out.push({ role: "user", content: imageParts });
+            }
         }
     }
     return out;
@@ -109,7 +142,11 @@ export class OpenAIAdapter implements LlmProvider {
     readonly name: string;
     private readonly client: OpenAI;
 
-    constructor(credential: { apiKey: string; baseUrl?: string }, providerName = "openai") {
+    constructor(
+        credential: { apiKey: string; baseUrl?: string },
+        private readonly artifacts: ArtifactStore,
+        providerName = "openai",
+    ) {
         this.name = providerName;
         this.client = new OpenAI({ apiKey: credential.apiKey, baseURL: credential.baseUrl });
     }
@@ -120,7 +157,7 @@ export class OpenAIAdapter implements LlmProvider {
             const response = await this.client.chat.completions.create(
                 {
                     model: req.model,
-                    messages: toOpenAiMessages(req.system, req.messages),
+                    messages: await toOpenAiMessages(req.system, req.messages, this.artifacts),
                     tools: req.tools.length
                         ? req.tools.map(
                               (t): ChatCompletionTool => ({

@@ -44,4 +44,6 @@ export interface ClarificationService {
 export interface ArtifactStore {
     put(key: string, content: string): Promise<string>;
     get(key: string): Promise<string>;
+    putBinary(key: string, data: Buffer, mediaType: string): Promise<string>;
+    getBinary(key: string): Promise<{ data: Buffer; mediaType: string }>;
 }

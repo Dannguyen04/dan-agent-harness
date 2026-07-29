@@ -26,4 +26,21 @@ export class FilesystemArtifactStore implements ArtifactStore {
     async get(key: string): Promise<string> {
         return readFile(join(ROOT, key), "utf8");
     }
+
+    async putBinary(key: string, data: Buffer, mediaType: string): Promise<string> {
+        const path = join(ROOT, key);
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, data);
+        await writeFile(`${path}.meta.json`, JSON.stringify({ mediaType }), "utf8");
+        return key;
+    }
+
+    async getBinary(key: string): Promise<{ data: Buffer; mediaType: string }> {
+        const path = join(ROOT, key);
+        const [data, meta] = await Promise.all([
+            readFile(path),
+            readFile(`${path}.meta.json`, "utf8").then((raw) => JSON.parse(raw) as { mediaType: string }),
+        ]);
+        return { data, mediaType: meta.mediaType };
+    }
 }

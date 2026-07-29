@@ -14,6 +14,7 @@ import {
     ProviderFatalError,
     ProviderTransientError,
     type AgentMessage,
+    type ArtifactStore,
     type ContentBlock,
     type LlmProvider,
     type LlmRequest,
@@ -37,7 +38,15 @@ function buildToolNameIndex(messages: AgentMessage[]): Map<string, string> {
     return index;
 }
 
-function toGeminiContents(messages: AgentMessage[]): Content[] {
+async function toGeminiImagePart(
+    b: Extract<ContentBlock, { type: "image" }>,
+    artifacts: ArtifactStore,
+): Promise<Part> {
+    const { data, mediaType } = await artifacts.getBinary(b.dataRef);
+    return { inlineData: { mimeType: mediaType || b.mediaType, data: data.toString("base64") } };
+}
+
+async function toGeminiContents(messages: AgentMessage[], artifacts: ArtifactStore): Promise<Content[]> {
     const toolNameByCallId = buildToolNameIndex(messages);
     const contents: Content[] = [];
 
@@ -48,6 +57,7 @@ function toGeminiContents(messages: AgentMessage[]): Content[] {
 
         for (const b of m.blocks) {
             if (b.type === "text") parts.push({ text: b.text });
+            else if (b.type === "image") parts.push(await toGeminiImagePart(b, artifacts));
             else if (b.type === "tool_use")
                 // thoughtSignature MUST be echoed back verbatim on function
                 // call parts sent in a later turn, or Gemini rejects the
@@ -64,10 +74,15 @@ function toGeminiContents(messages: AgentMessage[]): Content[] {
                     functionResponse: {
                         name: toolNameByCallId.get(b.toolUseId) ?? "unknown_tool",
                         response: {
-                            result: b.content.map((c) => (c.type === "text" ? c.text : JSON.stringify(c))).join("\n"),
+                            result: b.content
+                                .map((c) => (c.type === "text" ? c.text : c.type === "image" ? "[image below]" : JSON.stringify(c)))
+                                .join("\n"),
                         },
                     },
                 });
+                for (const c of b.content) {
+                    if (c.type === "image") parts.push(await toGeminiImagePart(c, artifacts));
+                }
             }
         }
         if (parts.length) contents.push({ role, parts });
@@ -110,7 +125,10 @@ export class GoogleAdapter implements LlmProvider {
     readonly name = "google";
     private readonly client: GoogleGenAI;
 
-    constructor(credential: { apiKey: string }) {
+    constructor(
+        credential: { apiKey: string },
+        private readonly artifacts: ArtifactStore,
+    ) {
         this.client = new GoogleGenAI({ apiKey: credential.apiKey });
     }
 
@@ -119,7 +137,7 @@ export class GoogleAdapter implements LlmProvider {
         try {
             const response = await this.client.models.generateContent({
                 model: req.model,
-                contents: toGeminiContents(req.messages),
+                contents: await toGeminiContents(req.messages, this.artifacts),
                 config: {
                     systemInstruction: systemText(req.system),
                     tools: req.tools.length
@@ -176,7 +194,7 @@ export class GoogleAdapter implements LlmProvider {
         try {
             const res = await this.client.models.countTokens({
                 model: req.model,
-                contents: toGeminiContents(req.messages),
+                contents: await toGeminiContents(req.messages, this.artifacts),
             });
             return res.totalTokens ?? 0;
         } catch {

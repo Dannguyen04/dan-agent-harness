@@ -11,6 +11,7 @@ import {
     ProviderFatalError,
     ProviderTransientError,
     type AgentMessage,
+    type ArtifactStore,
     type ContentBlock,
     type LlmProvider,
     type LlmRequest,
@@ -20,45 +21,68 @@ import {
     type SystemBlock,
 } from "@harness/core";
 
+type AnthropicImageParam = { type: "image"; source: { type: "base64"; media_type: string; data: string } };
+
 type AnthropicContentParam =
     | { type: "text"; text: string; cache_control?: { type: "ephemeral" } }
     | { type: "tool_use"; id: string; name: string; input: unknown }
-    | { type: "tool_result"; tool_use_id: string; content: string; is_error: boolean }
-    | { type: "image"; source: { type: "base64"; media_type: string; data: string } };
+    | { type: "tool_result"; tool_use_id: string; content: (AnthropicContentParam & { type: "text" | "image" })[]; is_error: boolean }
+    | AnthropicImageParam;
 
-function toAnthropicContent(blocks: readonly ContentBlock[]): AnthropicContentParam[] {
-    return blocks.map((b): AnthropicContentParam => {
-        switch (b.type) {
-            case "text":
-                return { type: "text", text: b.text };
-            case "tool_use":
-                return { type: "tool_use", id: b.id, name: b.name, input: b.input };
-            case "tool_result":
-                return {
-                    type: "tool_result",
-                    tool_use_id: b.toolUseId,
-                    is_error: b.isError,
-                    content: b.content
-                        .map((c) => (c.type === "text" ? c.text : JSON.stringify(c)))
-                        .join("\n"),
-                };
-            case "image":
-                // Phase 1 tools never emit images; dataRef resolution to bytes
-                // is an ArtifactStore concern layered in a later phase.
-                return { type: "text", text: `[image omitted: ${b.dataRef}]` };
-            case "thinking":
-                return { type: "text", text: b.text };
-        }
-    });
+async function toAnthropicImageParam(
+    b: Extract<ContentBlock, { type: "image" }>,
+    artifacts: ArtifactStore,
+): Promise<AnthropicImageParam> {
+    const { data, mediaType } = await artifacts.getBinary(b.dataRef);
+    return { type: "image", source: { type: "base64", media_type: mediaType || b.mediaType, data: data.toString("base64") } };
 }
 
-function toAnthropicMessages(messages: AgentMessage[]): Anthropic.MessageParam[] {
-    return messages
-        .filter((m) => m.role === "user" || m.role === "assistant")
-        .map((m) => ({
-            role: m.role as "user" | "assistant",
-            content: toAnthropicContent(m.blocks) as unknown as Anthropic.MessageParam["content"],
-        }));
+async function toAnthropicToolResultContent(
+    blocks: readonly ContentBlock[],
+    artifacts: ArtifactStore,
+): Promise<(AnthropicContentParam & { type: "text" | "image" })[]> {
+    return Promise.all(
+        blocks.map(async (c): Promise<AnthropicContentParam & { type: "text" | "image" }> => {
+            if (c.type === "text") return { type: "text", text: c.text };
+            if (c.type === "image") return toAnthropicImageParam(c, artifacts);
+            return { type: "text", text: JSON.stringify(c) };
+        }),
+    );
+}
+
+async function toAnthropicContent(blocks: readonly ContentBlock[], artifacts: ArtifactStore): Promise<AnthropicContentParam[]> {
+    return Promise.all(
+        blocks.map((b): Promise<AnthropicContentParam> | AnthropicContentParam => {
+            switch (b.type) {
+                case "text":
+                    return { type: "text", text: b.text };
+                case "tool_use":
+                    return { type: "tool_use", id: b.id, name: b.name, input: b.input };
+                case "tool_result":
+                    return toAnthropicToolResultContent(b.content, artifacts).then((content) => ({
+                        type: "tool_result" as const,
+                        tool_use_id: b.toolUseId,
+                        is_error: b.isError,
+                        content,
+                    }));
+                case "image":
+                    return toAnthropicImageParam(b, artifacts);
+                case "thinking":
+                    return { type: "text", text: b.text };
+            }
+        }),
+    );
+}
+
+async function toAnthropicMessages(messages: AgentMessage[], artifacts: ArtifactStore): Promise<Anthropic.MessageParam[]> {
+    return Promise.all(
+        messages
+            .filter((m) => m.role === "user" || m.role === "assistant")
+            .map(async (m) => ({
+                role: m.role as "user" | "assistant",
+                content: (await toAnthropicContent(m.blocks, artifacts)) as unknown as Anthropic.MessageParam["content"],
+            })),
+    );
 }
 
 function fromAnthropicContent(blocks: Anthropic.ContentBlock[]): ContentBlock[] {
@@ -92,7 +116,10 @@ export class AnthropicAdapter implements LlmProvider {
     private readonly log = new Logger(AnthropicAdapter.name);
     private readonly client: Anthropic;
 
-    constructor(credential: { apiKey: string }) {
+    constructor(
+        credential: { apiKey: string },
+        private readonly artifacts: ArtifactStore,
+    ) {
         this.client = new Anthropic({ apiKey: credential.apiKey });
     }
 
@@ -103,7 +130,7 @@ export class AnthropicAdapter implements LlmProvider {
                 {
                     model: req.model,
                     system: toSystemParam(req.system),
-                    messages: toAnthropicMessages(req.messages),
+                    messages: await toAnthropicMessages(req.messages, this.artifacts),
                     tools: req.tools.map((t) => ({
                         name: t.name,
                         description: t.description,
@@ -153,7 +180,7 @@ export class AnthropicAdapter implements LlmProvider {
             const res = await this.client.messages.countTokens({
                 model: req.model,
                 system: toSystemParam(req.system),
-                messages: toAnthropicMessages(req.messages),
+                messages: await toAnthropicMessages(req.messages, this.artifacts),
                 tools: req.tools.map((t) => ({
                     name: t.name,
                     description: t.description,

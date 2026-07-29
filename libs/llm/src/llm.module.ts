@@ -17,6 +17,6 @@ import { OpenAiEmbeddingProvider } from "./openai-embedding.provider";
         OpenAiEmbeddingProvider,
         { provide: EMBEDDING_PROVIDER, useExisting: OpenAiEmbeddingProvider },
     ],
-    exports: [LLM_PROVIDER_FACTORY, EMBEDDING_PROVIDER],
+    exports: [CREDENTIAL_RESOLVER, LLM_PROVIDER_FACTORY, EMBEDDING_PROVIDER],
 })
 export class LlmModule {}

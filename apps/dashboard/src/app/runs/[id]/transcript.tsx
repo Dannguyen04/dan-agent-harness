@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { ContentBlock } from "@harness/core";
 import { JsonBlock } from "@/components/json-block";
 import { Markdown } from "@/components/markdown";
+import { artifactUrl } from "@/lib/api-client";
 import type { MessageRow } from "@/lib/types";
 
 const ROLE_LABEL: Record<string, string> = {
@@ -178,7 +179,14 @@ function Block({
         case "thinking":
             return <ThinkingBlock text={block.text} expandAllTo={expandAllTo} resetKey={resetSignal} />;
         case "image":
-            return <p className="text-xs text-neutral-500">[hình ảnh: {block.dataRef}]</p>;
+            return (
+                // eslint-disable-next-line @next/next/no-img-element -- served from the API's artifact store, not Next's image pipeline
+                <img
+                    src={artifactUrl(block.dataRef)}
+                    alt=""
+                    className="max-w-sm rounded border border-neutral-800"
+                />
+            );
         default:
             return null;
     }

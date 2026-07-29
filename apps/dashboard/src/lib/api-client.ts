@@ -28,6 +28,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     return body.data as T;
 }
 
+export function artifactUrl(dataRef: string): string {
+    return `${API_URL}/v1/artifacts/${dataRef.split("/").map(encodeURIComponent).join("/")}`;
+}
+
 export const api = {
     // Agents
     listAgents: () => request<Agent[]>("/v1/agents"),

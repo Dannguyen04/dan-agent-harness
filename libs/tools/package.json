@@ -8,8 +8,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@harness/llm": "workspace:*",
     "@nestjs/common": "^10.3.9",
     "@nestjs/core": "^10.3.9",
+    "openai": "^5.23.2",
     "zod": "^3.23.8",
     "zod-to-json-schema": "^3.23.0"
   },

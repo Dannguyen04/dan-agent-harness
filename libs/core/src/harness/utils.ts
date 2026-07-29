@@ -38,13 +38,23 @@ export interface DispatchResult {
 }
 
 export function toToolResultBlock(r: DispatchResult): ContentBlock {
+    const content: ContentBlock[] = r.outcome.ok
+        ? [{ type: "text", text: formatToolValue(r.outcome) }]
+        : [{ type: "text", text: r.outcome.error.message }];
+
+    if (r.outcome.ok) {
+        for (const artifact of r.outcome.artifacts ?? []) {
+            if (artifact.mediaType?.startsWith("image/")) {
+                content.push({ type: "image", mediaType: artifact.mediaType, dataRef: artifact.key });
+            }
+        }
+    }
+
     return {
         type: "tool_result",
         toolUseId: r.toolCallId,
         isError: !r.outcome.ok,
-        content: r.outcome.ok
-            ? [{ type: "text", text: formatToolValue(r.outcome) }]
-            : [{ type: "text", text: r.outcome.error.message }],
+        content,
     };
 }
 

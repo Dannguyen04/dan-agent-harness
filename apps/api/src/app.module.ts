@@ -10,6 +10,7 @@ import { RunsModule } from "./runs/runs.module";
 import { AgentsModule } from "./agents/agents.module";
 import { CredentialsModule } from "./credentials/credentials.module";
 import { ToolsHttpModule } from "./tools/tools.module";
+import { ArtifactsModule } from "./artifacts/artifacts.module";
 
 @Module({
     imports: [
@@ -30,6 +31,7 @@ import { ToolsHttpModule } from "./tools/tools.module";
         AgentsModule,
         CredentialsModule,
         ToolsHttpModule,
+        ArtifactsModule,
     ],
 })
 export class AppModule {}
